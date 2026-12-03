@@ -85,5 +85,4 @@ async def load_history(thread_id: str) -> list[Any]:
         return []
     values = tup.checkpoint.get("channel_values") or {}
     values_sxw=list(values.get("messages") or [])
-    context=values_sxw[-5:]
-    return context
+    return values_sxw

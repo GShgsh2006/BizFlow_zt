@@ -19,4 +19,14 @@ def get_model_with_tools():
     return _model_with_tools
 
 
-_tool_node = ToolNode(tools)
+_tool_node = None
+
+
+def get_tool_node():
+    """惰性构建 ToolNode：MCP 工具在 lifespan 里加载到 tools 之后，
+    图首次编译时才能拿到完整工具集，所以不能模块导入时就把工具列表冻结。
+    """
+    global _tool_node
+    if _tool_node is None:
+        _tool_node = ToolNode(tools)
+    return _tool_node

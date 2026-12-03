@@ -8,6 +8,7 @@ import json
 import logging
 import uuid
 from BizFlow.shujuku.user import ai_jl
+from BizFlow.hdwj.tool.trace import trace_scope
 
 # 模型名不能带空格，否则 Ollama 找不到模型
 MODEL_NAME = "qwen3.5:9b-q4_K_M"
@@ -24,9 +25,19 @@ def init_llm():
         llm = ChatOllama(
             model=MODEL_NAME,
             base_url="http://localhost:11434",
-            temperature=0.7,
-            reasoning=True,
+            temperature=0.2,
+            # 关闭思考链：9B 在 reasoning 模式下会把预算耗在思考上，
+            # 常见表现是「想完就停、正文为空」或只叙述不调用工具。
+            reasoning=False,
             keep_alive="30m",  # 30 分钟内不卸载，避免反复冷加载
+            # Ollama 默认上下文只有 4096，Agent 的 system prompt + 9 个工具 schema
+            # + 对话历史很容易超，超了模型会直接吐空（表现为“空回复”）。
+            num_ctx=8192,
+            # 9B 模型在「拆项目 + 逐条分配」这类长任务上生成很慢，
+            # 默认客户端超时会把还在生成的请求掐断，统一放宽到 10 分钟。
+            # 同步/异步两个客户端都要设，Agent 走的是异步。
+            client_kwargs={"timeout": 600},
+            async_client_kwargs={"timeout": 600},
         )
     # 只生成 1 个 token，目的把模型加载进显存，不在启动时真的长篇输出。
     # num_predict 属于 Ollama 的 options，必须放在 options 里传
@@ -97,22 +108,24 @@ async def call_ai(
         # 创建调用链
         chain = Prompts|get_llm()
 
-        # 调用模型
-        async for chunk in chain.astream({
-            "jiyi":aijiyi,
-            "zsd": rag,
-            "request_ku": user_question
-        }):
-            # 1. 思考过程
-            reasoning = chunk.additional_kwargs.get("reasoning_content", "")
-            if reasoning:
-                yield f"data: {json.dumps({'type': 'thinking', 'content': reasoning}, ensure_ascii=False)}\n\n"
+        # RAG 问答属于高频简单链路：即使全局开了 tracing 也不上报，
+        # 只保留 Agent / 审批等关键链路的 trace，避免数据量和费用失控。
+        with trace_scope(False):
+            async for chunk in chain.astream({
+                "jiyi":aijiyi,
+                "zsd": rag,
+                "request_ku": user_question
+            }):
+                # 1. 思考过程
+                reasoning = chunk.additional_kwargs.get("reasoning_content", "")
+                if reasoning:
+                    yield f"data: {json.dumps({'type': 'thinking', 'content': reasoning}, ensure_ascii=False)}\n\n"
 
-            # ChatOllama 的 content 是 str；判一下类型，
-            # 避免多模态返回 list 时把它当字符串拼
-            if isinstance(chunk.content, str) and chunk.content:
-                answer_parts.append(chunk.content)
-                yield f"data: {json.dumps({'type': 'answer', 'content': chunk.content}, ensure_ascii=False)}\n\n"
+                # ChatOllama 的 content 是 str；判一下类型，
+                # 避免多模态返回 list 时把它当字符串拼
+                if isinstance(chunk.content, str) and chunk.content:
+                    answer_parts.append(chunk.content)
+                    yield f"data: {json.dumps({'type': 'answer', 'content': chunk.content}, ensure_ascii=False)}\n\n"
 
         # 一次问答只落一行。原来把 db.add/commit 写在循环里，
         # 每吐一个 token 就插一行，ai_jl 历史会被切成一堆碎片。

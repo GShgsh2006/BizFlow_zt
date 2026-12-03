@@ -89,6 +89,7 @@ def test_add_task_rejects_position_mismatch(db):
                 "task_name": "首页交互",
                 "content": "改按钮动效",
                 "deadline": "2026-12-31",
+                "amount": 0,
             },
             config=_config(db),
         )
@@ -104,6 +105,7 @@ def test_add_task_rejects_unknown_assignee(db):
                 "task_name": "t",
                 "content": "c",
                 "deadline": "2026-12-31",
+                "amount": 0,
             },
             config=_config(db),
         )
@@ -118,6 +120,7 @@ def test_add_task_requires_chairman(db):
                 "task_name": "t",
                 "content": "c",
                 "deadline": "2026-12-31",
+                "amount": 0,
             },
             config=_config(db, role="员工", uid=1),
         )
@@ -132,6 +135,7 @@ def test_add_task_rejects_bad_deadline(db):
                 "task_name": "t",
                 "content": "c",
                 "deadline": "下周五",
+                "amount": 0,
             },
             config=_config(db),
         )

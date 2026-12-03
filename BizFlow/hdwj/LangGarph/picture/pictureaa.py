@@ -19,7 +19,7 @@ from BizFlow.hdwj.LangGarph.node.approval import (
     route_after_ai,
     route_after_approval,
 )
-from BizFlow.hdwj.LangGarph.model.model import _tool_node
+from BizFlow.hdwj.LangGarph.model.model import get_tool_node
 # 短期记忆：编译时注入 Checkpointer，之后只要 config 里带 thread_id，
 # 同一线程的多轮对话就会被自动记住并恢复。
 from BizFlow.hdwj.LangGarph.ai_Memory.checkpointer import get_checkpointer
@@ -30,11 +30,9 @@ def _build_graph():
     g = StateGraph(State)
     g.add_node("ai", dall_model)
     g.add_node("approval", approval_node)
-    g.add_node("tool", _tool_node)
+    g.add_node("tool", get_tool_node())
     g.add_edge(START, "ai")
-    # 第三方工具必须先过人工审核；无工具调用直接 END
     g.add_conditional_edges("ai", route_after_ai, ["approval", "tool", END])
-    # 审核通过 -> 执行工具；拒绝 -> 回 ai 向用户说明
     g.add_conditional_edges(
         "approval", route_after_approval, {"tool": "tool", "ai": "ai"}
     )

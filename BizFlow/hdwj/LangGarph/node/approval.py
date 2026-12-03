@@ -34,6 +34,11 @@ TOOL_LABELS: dict[str, str] = {
     "distribute": "任务分配",
     "query_employees": "员工职务查询",
     "add_task": "任务添加分配",
+    # MCP filesystem 工具（lifespan 中按需加载）
+    "write_file": "写入文件",
+    "read_file": "读取文件",
+    "list_directory": "查看目录",
+    "create_directory": "创建目录",
 }
 
 # 审核策略：写库类 / 查薪资类第三方工具需要人工审核；
@@ -41,6 +46,17 @@ TOOL_LABELS: dict[str, str] = {
 APPROVAL_REQUIRED_TOOLS: frozenset[str] = frozenset(
     t.name for t in tools if t.name != "query_employees"
 )
+
+
+def refresh_approval_tools() -> None:
+    """MCP 工具在 lifespan 中追加进 tools 后调用，重建审核白名单。
+
+    这样 write_file 等外部写操作会自动纳入人工审核，无需逐条维护。
+    """
+    global APPROVAL_REQUIRED_TOOLS
+    APPROVAL_REQUIRED_TOOLS = frozenset(
+        t.name for t in tools if t.name != "query_employees"
+    )
 
 # approval_result 的取值，写入 State 供 route_after_approval 路由
 APPROVED = "approved"

@@ -6,9 +6,11 @@
 #   resume_apps()  人工审核后恢复运行（Command(resume=...)），从中断点继续执行
 import json
 import logging
+from datetime import datetime
 from typing import Any, AsyncIterator
 
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
@@ -23,6 +25,8 @@ from BizFlow.hdwj.LangGarph.ai_Memory.memory_service import (
 )
 from BizFlow.hdwj.LangGarph.ai_Memory.short_term import load_history
 from BizFlow.hdwj.tool.LangGraph import AgentApproval
+from BizFlow.hdwj.tool.trace import should_trace, trace_scope
+from BizFlow.shujuku.user import task, users
 
 logger = logging.getLogger(__name__)
 
@@ -100,18 +104,25 @@ async def _stream_turn(
     config: RunnableConfig,
     graph_input: Any,
     collected: list[str],
+    trace_enabled: bool = True,
+    used_tools: set[str] | None = None,
 ) -> AsyncIterator[dict]:
     """跑一轮图，把流块翻译成事件；顺带收集回答正文（长期记忆用）。"""
     announced_tools: set[str] = set()
-    async for mode, payload in graph.astream(
-        graph_input,
-        config=config,
-        stream_mode=["messages", "updates"],
-    ):
-        for event in _events_from_chunk(mode, payload, announced_tools):
-            if event["type"] == "content":
-                collected.append(event["content"])
-            yield event
+    # trace_scope 只影响这一段图执行，不改变图本身的逻辑
+    with trace_scope(trace_enabled):
+        async for mode, payload in graph.astream(
+            graph_input,
+            config=config,
+            stream_mode=["messages", "updates"],
+        ):
+            for event in _events_from_chunk(mode, payload, announced_tools):
+                if event["type"] == "content":
+                    collected.append(event["content"])
+                elif event["type"] == "tool_end" and used_tools is not None:
+                    # 记录本轮真正执行过的工具，供“模型漏调 write_file 时兜底”判断
+                    used_tools.add(event["tool"])
+                yield event
 
 
 async def _is_paused(graph: CompiledStateGraph, config: RunnableConfig) -> bool:
@@ -155,19 +166,80 @@ async def _mq_event(
     }
 
 
+async def _maybe_export(
+    db: Session, since_id: int, used_tools: set[str], title: str
+) -> None:
+    """模型优先：本轮调过 write_file 就跳过；漏了才由代码兜底导出。
+
+    判据是本轮真正执行过的工具：出现过 add_task 却没出现 write_file，
+    说明分配成功但忘了写文件。
+    """
+    if "add_task" not in used_tools or "write_file" in used_tools:
+        return
+
+    try:
+        rows = db.query(task).filter(task.id > since_id).all()
+        if not rows:
+            return
+
+        assignee_ids = [t.assignee_id for t in rows if t.assignee_id]
+        names: dict[int, str] = {}
+        if assignee_ids:
+            names = {
+                u.id: u.name
+                for u in db.query(users.id, users.name)
+                .filter(users.id.in_(assignee_ids))
+                .all()
+            }
+
+        lines = [
+            f"# {title or '任务分配结果'}",
+            "",
+            f"生成时间：{datetime.now():%Y-%m-%d %H:%M:%S}",
+            "",
+            "| 任务 | 负责人 | 职位 | 金额(元) | 截止 | 状态 |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+        total = 0
+        for t in rows:
+            total += t.amount or 0
+            lines.append(
+                f"| {t.name} | {names.get(t.assignee_id, '')} | {t.position or ''} "
+                f"| {t.amount or 0} | {str(t.Deadline)[:10]} | {t.status or ''} |"
+            )
+        lines += ["", f"**合计金额：{total} 元**", ""]
+
+        from BizFlow.hdwj.LangGarph.tool.mcp_tools import write_text
+
+        filename = f"assignment_兜底导出_{datetime.now():%Y%m%d_%H%M%S}.md"
+        await write_text(filename, "\n".join(lines))
+        logger.info("模型未导出，已兜底写入：%s（%d 条任务）", filename, len(rows))
+    except Exception as e:
+        logger.warning("兜底导出失败（不影响回答）: %s", e)
+
+
 async def apps(request: str, db: Session, token: dict, session_id: str | None = None):
     thread_id, user_id = prepare_turn(db, token, session_id)
 
     graph, config = pictures(db, token, thread_id=thread_id)
+    since_id = db.query(func.max(task.id)).scalar() or 0
+    used_tools: set[str] = set()
     collected: list[str] = []
     async for event in _stream_turn(
-        graph, config, {"messages": [HumanMessage(request)]}, collected
+        graph,
+        config,
+        {"messages": [HumanMessage(request)]},
+        collected,
+        trace_enabled=should_trace(user_id, "agent"),
+        used_tools=used_tools,
     ):
         yield _sse(event)
 
     # 图停在人工审核点：本轮记忆由 resume_apps 恢复结束时提交，避免写入半截对话
     if await _is_paused(graph, config):
         return
+
+    await _maybe_export(db, since_id, used_tools, request)
 
     yield _sse(
         await _mq_event(
@@ -204,7 +276,10 @@ async def resume_apps(
     elif not pending_ids:
         raise HTTPException(status_code=409, detail="当前没有等待人工审核的操作")
 
-    return _resume_stream(graph, config, approval, thread_id, user_id)
+    since_id = db.query(func.max(task.id)).scalar() or 0
+    return _resume_stream(
+        graph, config, approval, thread_id, user_id, db=db, since_id=since_id
+    )
 
 
 async def _resume_stream(
@@ -213,11 +288,19 @@ async def _resume_stream(
     approval: AgentApproval,
     thread_id: str,
     user_id: str,
+    db: Session,
+    since_id: int,
 ) -> AsyncIterator[str]:
+    used_tools: set[str] = set()
     collected: list[str] = []
     resume_value = {"approve": approval.approve, "note": approval.note}
     async for event in _stream_turn(
-        graph, config, Command(resume=resume_value), collected
+        graph,
+        config,
+        Command(resume=resume_value),
+        collected,
+        trace_enabled=should_trace(user_id, "approval"),
+        used_tools=used_tools,
     ):
         yield _sse(event)
 
@@ -235,6 +318,9 @@ async def _resume_stream(
         )
     except Exception as e:
         logger.warning("读取线程历史失败（长期记忆降级为空输入）: %s", e)
+
+    # 模型漏调 write_file 时兜底导出，保证分配结果一定落文件
+    await _maybe_export(db, since_id, used_tools, human)
 
     yield _sse(
         await _mq_event(

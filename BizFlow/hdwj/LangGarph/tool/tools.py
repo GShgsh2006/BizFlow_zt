@@ -128,14 +128,14 @@ def add_task(
     task_name: str,
     content: str,
     deadline: str,
-    amount: int = 0,
+    amount: int,
 ):
     """把一条任务写入数据库并分配给指定员工（用于项目拆解后的自动分配）。
     assignee：员工姓名，必须先用 query_employees 确认名单里有这个人，且其职务必须与任务职位匹配；
     position：任务所需职位，如前端/后端/测试/销售/宣传；
     task_name：任务名称；content：任务内容；
     deadline：截止时间，格式 YYYY-MM-DD 或 YYYY-MM-DD HH:MM；
-    amount：任务金额（元），缺省 0。
+    amount：任务金额（元），必填。用户未给出项目总金额时不要调用本工具，先向用户询问金额。
     没有职务匹配的员工时不要调用本工具，把该任务单独汇报给董事长手动分配。
     """
     db = config["configurable"]["db"]
@@ -196,3 +196,14 @@ def add_task(
 tools = [
     salary, yyxx, distribute, query_employees, add_task
 ]
+
+
+def register_extra_tools(extra: list) -> list:
+    """把外部工具（如 MCP 工具）追加进 tools，返回真正新增的工具。
+
+    图首次编译前调用即可；重名工具会被跳过，避免覆盖内部同名实现。
+    """
+    existing = {t.name for t in tools}
+    added = [t for t in extra if getattr(t, "name", "") not in existing]
+    tools.extend(added)
+    return added

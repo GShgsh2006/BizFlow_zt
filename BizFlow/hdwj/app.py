@@ -121,6 +121,23 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logging.warning("AI 模型初始化已跳过: %s", e)
 
+    # ---------- 3.6 MCP 工具接入（filesystem：把分配结果导出成文件） ----------
+    # 必须赶在图首次编译之前完成：工具先并入 tools，图编译时才会包含它们。
+    # 失败只记日志，Agent 退化为不带文件导出的版本，不影响核心业务。
+    if routeragent is not None:
+        try:
+            from BizFlow.hdwj.LangGarph.node.approval import refresh_approval_tools
+            from BizFlow.hdwj.LangGarph.tool.mcp_tools import init_mcp_tools
+            from BizFlow.hdwj.LangGarph.tool.tools import register_extra_tools
+
+            added = register_extra_tools(await init_mcp_tools())
+            if added:
+                # 重建审核白名单，让 write_file 这类外部写操作自动走人工审批
+                refresh_approval_tools()
+                logging.info("MCP 工具已并入 Agent：%s", [t.name for t in added])
+        except Exception as e:
+            logging.error("MCP 工具接入失败(不影响主流程): %s", e)
+
     # ---------- 4. RabbitMQ ----------
     # 启动阶段直接连，失败按配置重试；仍失败也不阻塞启动，后台巡检继续重试
     connected = await start_with_retry()

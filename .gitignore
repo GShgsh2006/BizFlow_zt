@@ -5,6 +5,18 @@ init_db.py
 # Python缓存
 __pycache__/
 *.pyc
+# 运行产生的临时输出
+tmp/
+*.html
+
+# node相关（保留package.json，如果你需要；不想上传就一起写进去）
+# tools/mcp-filesystem/package-lock.json
+
+# Python
+venv/
+__pycache__/
+*.pyc
+.env
 
 # 虚拟环境
 .venv/
