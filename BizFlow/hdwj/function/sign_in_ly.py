@@ -47,7 +47,7 @@ def sign_in(name:str,password:str,db:Session):
         raise hdwjException(401,"您还没有登入哦，赶快登入！！")
 
 #注册接口
-def sign_up(name:str,password:str,employee_id:int,position:str,db:Session):
+def sign_up(name:str,password:str,employee_id:int,position:str,work:str,db:Session):
     # 员工注册通道不允许直接注册成“董事长”，董事长必须走 /sign_up_yz 验证码通道
     if position == "董事长":
         raise HTTPException(status_code=403, detail="董事长账号请使用“注册董事长”通道并输入验证码")
@@ -61,6 +61,7 @@ def sign_up(name:str,password:str,employee_id:int,position:str,db:Session):
                 password=new_password,
                 employee_ID=employee_id,
                 position="员工",
+                work=work
             )
             db.add(post_rw)
             db.commit()

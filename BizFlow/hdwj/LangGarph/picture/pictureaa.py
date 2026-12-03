@@ -61,6 +61,9 @@ def pictures(db, token: dict, thread_id: str | None = None):
     id = token["id"]
     user_id = str(id)
     config = {
+        # 项目拆解分配要反复走「ai -> 审核/工具 -> ai」循环（先查名单，再逐条 add_task），
+        # LangGraph 默认递归上限 25 步，长流程会中途报错，这里调大留足余量
+        "recursion_limit": 100,
         "configurable": {
             "db": db,
             "token_zw": name,

@@ -10,6 +10,7 @@ class users(Base):
    password:Mapped[str] = mapped_column(String(200))
    employee_ID:Mapped[int] = mapped_column(Integer,unique=True)#工号
    position:Mapped[str] = mapped_column(String(200))#职位
+   work:Mapped[str] = mapped_column(String(200))#工作职务
    users_sy=(
       Index("idx_height_school_blood","id","position")
    )
@@ -25,6 +26,7 @@ class task(Base):
    assignee_id :Mapped[int] = mapped_column(Integer)#接收人
    status:Mapped[str] = mapped_column(String(200))#完成状态
    amount:Mapped[int] = mapped_column(Integer)#金额
+   position:Mapped[str | None] = mapped_column(String(200), nullable=True)#任务所需职位（前端/后端/测试/销售/宣传等）
    task_sy=(
       Index("idx_height_school_blood","assignee_id","amount")
    )

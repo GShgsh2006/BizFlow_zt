@@ -131,3 +131,15 @@ async def test_invalid_resume_value_fails_closed():
     snapshot = await graph.aget_state(config)
     assert snapshot.values["approval_result"] == DENIED
     assert executed["count"] == 0
+
+
+def test_read_only_tool_skips_approval():
+    state = {
+        "messages": [
+            AIMessage(
+                content="",
+                tool_calls=[{"name": "query_employees", "args": {}, "id": "call_q"}],
+            )
+        ]
+    }
+    assert route_after_ai(state) == "tool"

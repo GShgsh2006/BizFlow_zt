@@ -5,7 +5,8 @@ export function signIn(data) {
   return http.post('/sign_in', data)
 }
 
-// 员工注册：POST /sign_up  { name, password, employee_ID, position }
+// 员工注册：POST /sign_up  { name, password, employee_ID, position, work }
+// work 是工作职务（前端/后端/测试/销售/宣传等），AI 自动分配任务时按它匹配
 export function signUp(data) {
   return http.post('/sign_up', data)
 }

@@ -32,11 +32,15 @@ TOOL_LABELS: dict[str, str] = {
     "yyxx": "年假查询",
     "salary": "工资查询",
     "distribute": "任务分配",
+    "query_employees": "员工职务查询",
+    "add_task": "任务添加分配",
 }
 
-# 审核策略：当前接入的第三方工具全部需要人工审核。
-# 将来新增内部工具时，不在本集合里的工具由 route_after_ai 自动放行。
-APPROVAL_REQUIRED_TOOLS: frozenset[str] = frozenset(t.name for t in tools)
+# 审核策略：写库类 / 查薪资类第三方工具需要人工审核；
+# 员工名单查询是只读内部工具，自动放行（AI 需先查名单才能匹配负责人）。
+APPROVAL_REQUIRED_TOOLS: frozenset[str] = frozenset(
+    t.name for t in tools if t.name != "query_employees"
+)
 
 # approval_result 的取值，写入 State 供 route_after_approval 路由
 APPROVED = "approved"

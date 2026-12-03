@@ -19,7 +19,7 @@ def sign_in_ly(data: SignInRequest, db: Session = Depends(get_db)):
 @routers.post("/sign_up")
 def sign_up_ly(data: SignUpRequest, db: Session = Depends(get_db)):
     Result = sign_up(name=data.name, password=data.password, employee_id=data.employee_ID
-                     , position=data.position, db=db)
+                     , position=data.position, work=data.work, db=db)
     return Result
 #董事长验证页面
 @routers.post("/sign_up_yz")

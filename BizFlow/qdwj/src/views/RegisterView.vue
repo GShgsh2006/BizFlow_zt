@@ -33,6 +33,10 @@
             <span>工号</span>
             <b>{{ form.employee_ID }}</b>
           </div>
+          <div class="result-row">
+            <span>职务</span>
+            <b>{{ form.work }}</b>
+          </div>
         </div>
 
         <!-- 后端原始返回，用来核对到底写没写进数据库 -->
@@ -86,6 +90,13 @@
             <label>工号</label>
             <input v-model.number="form.employee_ID" type="number" min="1" placeholder="请输入工号" required />
           </div>
+          <div class="form-item">
+            <label>工作职务</label>
+            <select v-model="form.work" required>
+              <option value="" disabled>请选择工作职务</option>
+              <option v-for="w in WORK_OPTIONS" :key="w" :value="w">{{ w }}</option>
+            </select>
+          </div>
           <button class="btn btn--block" type="submit" :disabled="loading">
             {{ loading ? '注册中...' : '注册员工' }}
           </button>
@@ -115,8 +126,10 @@ import { readError, prettyBody } from '../utils/error.js'
 const router = useRouter()
 // 当前选择的注册通道：员工（在本页填表）/ 董事长（跳到独立验证页面）
 const role = ref('员工')
-// 员工注册的表单（身份固定为“员工”，不再让用户自己填职位）
-const form = reactive({ name: '', password: '', employee_ID: null })
+// 注册时可选的工作职务：与 AI 自动分配任务时「职位-人员」匹配使用的口径保持一致
+const WORK_OPTIONS = ['前端', '后端', '测试', '销售', '宣传', '设计', '产品', '运维', '人事', '财务']
+// 员工注册的表单（身份固定为“员工”，职务从下拉框选择）
+const form = reactive({ name: '', password: '', employee_ID: null, work: '' })
 const loading = ref(false)
 const error = ref('')
 // 注册成功后保存后端返回的字段，用于在页面上展示
@@ -142,6 +155,7 @@ function validate() {
   if (!form.password || form.password.length < 3) return '密码至少 3 位'
   if (form.password.length > 20) return '密码不能超过 20 位'
   if (!Number.isInteger(form.employee_ID) || form.employee_ID <= 0) return '请输入正确的工号(正整数)'
+  if (!form.work) return '请选择工作职务'
   return ''
 }
 
@@ -158,7 +172,8 @@ async function onSubmit() {
       name: form.name,
       password: form.password,
       employee_ID: form.employee_ID,
-      position: '员工'
+      position: '员工',
+      work: form.work
     })
     status.value = 200
     lastRaw.value = prettyBody(result.value)
